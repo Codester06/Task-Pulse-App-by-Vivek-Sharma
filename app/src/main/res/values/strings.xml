@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">TaskPulse</string>
+    <string name="widget_label">Remaining Tasks</string>
+    <string name="widget_description">See your remaining tasks and check them off right from your home screen.</string>
+</resources>
