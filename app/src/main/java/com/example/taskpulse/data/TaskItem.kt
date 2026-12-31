@@ -39,6 +39,7 @@ data class TaskItem(
     val elapsedMillisToday: Long = 0L,
     val timerStartedAtMillis: Long? = null,
     val startedOnTimeDate: String? = null,
+    val missedReason: String? = null,
     val createdAtMillis: Long = System.currentTimeMillis()
 ) {
     val hasTimerFeature: Boolean

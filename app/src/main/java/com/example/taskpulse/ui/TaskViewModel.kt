@@ -3,15 +3,18 @@ package com.example.taskpulse.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.taskpulse.data.ActiveWorkSession
 import com.example.taskpulse.data.AppSettings
 import com.example.taskpulse.data.BookItem
 import com.example.taskpulse.data.DailySnapshot
 import com.example.taskpulse.data.PerformanceCalculator
 import com.example.taskpulse.data.PerformanceSummary
+import com.example.taskpulse.data.QuickNote
 import com.example.taskpulse.data.StatsRange
 import com.example.taskpulse.data.TaskItem
 import com.example.taskpulse.data.TaskPriority
 import com.example.taskpulse.data.TaskRepository
+import com.example.taskpulse.data.WorkSessionEntry
 import com.example.taskpulse.ui.theme.AccentPresets
 import com.example.taskpulse.ui.theme.TaskFontStyle
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -37,6 +40,9 @@ data class TaskUiState(
     val dailyTasks: List<TaskItem> = emptyList(),
     val oneTimeTasks: List<TaskItem> = emptyList(),
     val books: List<BookItem> = emptyList(),
+    val activeWorkSession: ActiveWorkSession? = null,
+    val workSessions: List<WorkSessionEntry> = emptyList(),
+    val notes: List<QuickNote> = emptyList(),
     val historyByDate: Map<String, DailySnapshot> = emptyMap(),
     val dailyTotalCount: Int = 0,
     val dailyDoneCount: Int = 0,
@@ -116,9 +122,17 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         baseState,
         repository.accentArgb,
         repository.books,
-        repository.settings
-    ) { state, accent, books, settings ->
-        state.copy(accentArgb = accent, books = books, settings = settings)
+        repository.settings,
+        combine(repository.activeWorkSession, repository.workSessions, repository.notes) { a, s, n -> Triple(a, s, n) }
+    ) { state, accent, books, settings, extra ->
+        state.copy(
+            accentArgb = accent,
+            books = books,
+            settings = settings,
+            activeWorkSession = extra.first,
+            workSessions = extra.second,
+            notes = extra.third
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -153,6 +167,18 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearAllData() {
         repository.clearAllData()
+    }
+
+    fun logOnWork(title: String, category: String) {
+        repository.logOnWork(title, category)
+    }
+
+    fun logOffWork() {
+        repository.logOffWork()
+    }
+
+    fun deleteWorkSession(sessionId: String) {
+        repository.deleteWorkSession(sessionId)
     }
 
     fun setAccentArgb(argb: Long) {
@@ -258,6 +284,25 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     fun clearCompletedOneTime() {
         viewModelScope.launch {
             repository.clearCompletedOneTime()
+        }
+    }
+
+    fun saveNote(id: String?, title: String, body: String, category: String) {
+        repository.saveNote(id, title, body, category)
+    }
+
+    fun togglePinNote(noteId: String) {
+        repository.togglePinNote(noteId)
+    }
+
+    fun deleteNote(noteId: String) {
+        repository.deleteNote(noteId)
+    }
+
+    fun setTaskMissedReason(taskId: String, reason: String) {
+        viewModelScope.launch {
+            repository.setTaskMissedReason(taskId, reason)
+            _messages.tryEmit("Reason logged")
         }
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.ImageProvider
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.AndroidRemoteViews
@@ -145,6 +146,7 @@ class TaskWidget : GlanceAppWidget() {
                     accent = accent,
                     accentSoft = soft,
                     onAccent = onAcc,
+                    timerViews = timerViews,
                     openAppIntent = openAppIntent,
                     quickAddIntent = quickAddIntent
                 )
@@ -491,65 +493,83 @@ private fun FrostedDarkWidgetContent(
     accent: ColorProvider,
     accentSoft: ColorProvider,
     onAccent: ColorProvider,
+    timerViews: RemoteViews,
     openAppIntent: Intent,
     quickAddIntent: Intent
 ) {
     val pct = if (totalCount > 0) (doneCount * 100) / totalCount else 0
     val left = (totalCount - doneCount).coerceAtLeast(0)
     val now = System.currentTimeMillis()
-    val pureBlack = ColorProvider(Color(0xFF070709))
-    val smokedGlass = ColorProvider(Color(0xFF23252B))
-    val glassHighlight = ColorProvider(Color(0xFF343740))
+    val syncedTime = formatWidgetTime(now)
     val white = ColorProvider(Color(0xFFFFFFFF))
     val muted = ColorProvider(Color(0xFF9CA3AF))
 
-    // Pure OLED black card with floating smoked-glass KPI card matching Image 3
+    // Real XML rounded drawable background so Android 11 (ColorOS) renders TRUE smooth curves!
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .cornerRadius(26.dp)
-            .background(pureBlack)
+            .background(ImageProvider(R.drawable.widget_bg_outer))
             .padding(14.dp)
     ) {
-        // Floating smoked-glass completion card
-        Box(
+        // Floating smoked-glass completion card (XML rounded inner surface)
+        Row(
             modifier = GlanceModifier
                 .fillMaxWidth()
-                .cornerRadius(18.dp)
-                .background(glassHighlight)
-                .padding(1.dp)
-                .clickable(actionStartActivity(openAppIntent))
+                .background(ImageProvider(R.drawable.widget_bg_inner))
+                .padding(horizontal = 14.dp, vertical = 11.dp)
+                .clickable(actionStartActivity(openAppIntent)),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Text(
+                    text = "$pct%",
+                    style = TextStyle(color = white, fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                )
+                Text(
+                    text = "$doneCount done • $left left",
+                    style = TextStyle(color = muted, fontSize = 10.sp, fontFamily = fontFamily)
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "⏱ ",
+                        style = TextStyle(color = accent, fontSize = 9.sp, fontFamily = fontFamily)
+                    )
+                    AndroidRemoteViews(remoteViews = timerViews)
+                    Text(
+                        text = "  •  $syncedTime",
+                        style = TextStyle(color = muted, fontSize = 9.sp, fontFamily = fontFamily)
+                    )
+                }
+            }
+
+            // Manual Refresh button — instantly pulls latest tasks from real app!
+            Box(
                 modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .cornerRadius(17.dp)
-                    .background(smokedGlass)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .size(32.dp)
+                    .background(ImageProvider(R.drawable.widget_bg_pill))
+                    .clickable(actionRunCallback<RefreshWidgetAction>()),
+                contentAlignment = Alignment.Center
             ) {
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(
-                        text = "$pct%",
-                        style = TextStyle(color = white, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
-                    )
-                    Text(
-                        text = "$doneCount done  •  $left remaining",
-                        style = TextStyle(color = muted, fontSize = 11.sp, fontFamily = fontFamily)
-                    )
-                }
-                Box(
-                    modifier = GlanceModifier
-                        .cornerRadius(14.dp)
-                        .background(accent)
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                        .clickable(actionStartActivity(quickAddIntent))
-                ) {
-                    Text(
-                        text = "+ Task",
-                        style = TextStyle(color = onAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
-                    )
-                }
+                Text(
+                    text = "↻",
+                    style = TextStyle(color = white, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                )
+            }
+
+            Spacer(modifier = GlanceModifier.width(6.dp))
+
+            // Quick Add Task button
+            Box(
+                modifier = GlanceModifier
+                    .cornerRadius(14.dp)
+                    .background(accent)
+                    .padding(horizontal = 11.dp, vertical = 7.dp)
+                    .clickable(actionStartActivity(quickAddIntent))
+            ) {
+                Text(
+                    text = "+ Task",
+                    style = TextStyle(color = onAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                )
             }
         }
 

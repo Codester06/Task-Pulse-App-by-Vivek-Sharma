@@ -65,6 +65,12 @@ val Rajdhani = FontFamily(
     Font(R.font.rajdhani_bold, FontWeight.Bold),
     Font(R.font.rajdhani_bold, FontWeight.ExtraBold)
 )
+val RussoOne = FontFamily(Font(R.font.russo_one, FontWeight.Normal))
+val Goldman = FontFamily(Font(R.font.goldman_bold, FontWeight.Bold))
+val BlackOpsOne = FontFamily(Font(R.font.black_ops_one, FontWeight.Normal))
+val Sarpanch = FontFamily(Font(R.font.sarpanch_bold, FontWeight.Bold))
+val Bungee = FontFamily(Font(R.font.bungee, FontWeight.Normal))
+val Syne = FontFamily(Font(R.font.syne_bold, FontWeight.Bold))
 
 enum class TaskFontStyle(
     val displayName: String,
@@ -131,6 +137,42 @@ enum class TaskFontStyle(
         subtitle = "Crisp condensed HUD tech",
         sample = "TASKPULSE",
         composeFamily = Rajdhani
+    ),
+    RUSSO_ONE(
+        displayName = "Russo One",
+        subtitle = "Chunky geometric display (Mano Santo)",
+        sample = "MANO SANTO",
+        composeFamily = RussoOne
+    ),
+    GOLDMAN(
+        displayName = "Goldman",
+        subtitle = "Sharp futuristic angular (Twenty Twelve)",
+        sample = "TWENTY TWELVE",
+        composeFamily = Goldman
+    ),
+    SYNE(
+        displayName = "Syne",
+        subtitle = "Wide bold editorial (Philip Mullen)",
+        sample = "PHILIP MULLEN",
+        composeFamily = Syne
+    ),
+    BLACK_OPS_ONE(
+        displayName = "Black Ops One",
+        subtitle = "Bold stencil street (Blackest Heart)",
+        sample = "BLACK MAGIC",
+        composeFamily = BlackOpsOne
+    ),
+    SARPANCH(
+        displayName = "Sarpanch",
+        subtitle = "Angular cyber sharp (Fresh Stitches)",
+        sample = "SPLIT WORLD",
+        composeFamily = Sarpanch
+    ),
+    BUNGEE(
+        displayName = "Bungee",
+        subtitle = "Heavy block urban display",
+        sample = "NEVA CARED",
+        composeFamily = Bungee
     ),
     SYSTEM_DEFAULT(
         displayName = "System Default",
@@ -219,18 +261,18 @@ object Palette {
     var accentLeftStripe: Boolean = false
     var useAccentCardBorder: Boolean = false
 
-    // Priority pills
-    val LowBg = Color(0xFF0F2922)
-    val LowStroke = Color(0xFF10B981)
-    val LowText = Color(0xFF6EE7B7)
+    // Priority pills (auto-adapted for light & dark themes for crisp readability)
+    var LowBg = Color(0xFF0F2922)
+    var LowStroke = Color(0xFF10B981)
+    var LowText = Color(0xFF6EE7B7)
 
-    val MediumBg = Color(0xFF2A2010)
-    val MediumStroke = Color(0xFFF59E0B)
-    val MediumText = Color(0xFFFCD34D)
+    var MediumBg = Color(0xFF2A2010)
+    var MediumStroke = Color(0xFFF59E0B)
+    var MediumText = Color(0xFFFCD34D)
 
-    val HighBg = Color(0xFF2D1419)
-    val HighStroke = Color(0xFFF43F5E)
-    val HighText = Color(0xFFFDA4AF)
+    var HighBg = Color(0xFF2D1419)
+    var HighStroke = Color(0xFFF43F5E)
+    var HighText = Color(0xFFFDA4AF)
 
     fun applyPreset(preset: LayoutPreset) {
         isDark = preset.isDark
@@ -256,6 +298,16 @@ object Palette {
         HeroBrush = Brush.linearGradient(
             colors = listOf(Color(preset.heroStartHex), Color(preset.heroEndHex))
         )
+
+        if (preset.isDark) {
+            LowBg = Color(0xFF0F2922); LowStroke = Color(0xFF10B981); LowText = Color(0xFF6EE7B7)
+            MediumBg = Color(0xFF2A2010); MediumStroke = Color(0xFFF59E0B); MediumText = Color(0xFFFCD34D)
+            HighBg = Color(0xFF2D1419); HighStroke = Color(0xFFF43F5E); HighText = Color(0xFFFDA4AF)
+        } else {
+            LowBg = Color(0xFFDCFCE7); LowStroke = Color(0xFF059669); LowText = Color(0xFF065F46)
+            MediumBg = Color(0xFFFEF3C7); MediumStroke = Color(0xFFD97706); MediumText = Color(0xFF92400E)
+            HighBg = Color(0xFFFFE4E6); HighStroke = Color(0xFFE11D48); HighText = Color(0xFF9F1239)
+        }
 
         // Bind genuinely unique card geometry & signature look to each theme!
         when (preset) {

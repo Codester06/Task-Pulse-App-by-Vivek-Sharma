@@ -14,11 +14,11 @@ enum class NavBarStyle(val label: String, val subtitle: String) {
 }
 
 enum class HomeLayoutStyle(val label: String, val subtitle: String) {
-    CLASSIC_HERO("Classic Hero", "Big donut progress card & stacked task cards"),
-    BENTO_GRID("Bento Grid", "2×2 KPI dashboard tiles & 2-column task grid"),
-    COMPACT_CHECKLIST("Focus List", "Sleek progress bar & dense hairline checklist"),
-    SPOTLIGHT_FOCUS("Spotlight Deck", "Next-task spotlight hero & daily chip rail"),
-    TIMELINE_BOARD("Day Timeline", "Mini donut header & vertical time-rail list");
+    CLASSIC_HERO("Classic Hero · E-Rank", "Default donut card & clean stacked tasks"),
+    BENTO_GRID("Neon Pulse · C-Rank", "2×2 KPI dashboard tiles, dual-column grid & Glow matrix"),
+    COMPACT_CHECKLIST("Cyber Grid · B-Rank", "Telemetry progress deck, priority tiles & Tide matrix"),
+    SPOTLIGHT_FOCUS("Quantum Flow · A-Rank", "Spotlight command deck, live cues & Drift flow"),
+    TIMELINE_BOARD("Flashy Flare · S-Rank", "S-Rank Command Center, 3-KPI HUD & focus telemetry");
 
     companion object {
         fun fromName(name: String?): HomeLayoutStyle =
@@ -46,6 +46,20 @@ enum class NavLabelMode(val label: String) {
     companion object {
         fun fromName(name: String?): NavLabelMode =
             entries.firstOrNull { it.name == name } ?: ACTIVE_LABEL_ONLY
+    }
+}
+
+enum class AppLogoStyle(val label: String, val code: String) {
+    QUAD_91("Quad Pulse", "91"),
+    DUAL_12("Dual Bridge", "12"),
+    TRIAD_2("Y-Triad", "02"),
+    CHAIN_78("Link Dot", "78"),
+    INFINITY_142("Infinity Link", "142"),
+    CORNER_76("Curve Node", "76");
+
+    companion object {
+        fun fromName(name: String?): AppLogoStyle =
+            entries.firstOrNull { it.name == name } ?: QUAD_91
     }
 }
 
@@ -253,16 +267,25 @@ enum class LayoutPreset(
 }
 
 data class AppSettings(
+    val userName: String = "",
+    val flexName: String = "",
     val navStyle: NavBarStyle = NavBarStyle.FLOATING_PILL,
     val navLabelMode: NavLabelMode = NavLabelMode.ACTIVE_LABEL_ONLY,
     val navIconPack: NavIconPack = NavIconPack.CLASSIC,
+    val appLogoStyle: AppLogoStyle = AppLogoStyle.QUAD_91,
     val layoutDensity: LayoutDensity = LayoutDensity.ADVANCED,
     val homeLayoutStyle: HomeLayoutStyle = HomeLayoutStyle.CLASSIC_HERO,
     val layoutPreset: LayoutPreset = LayoutPreset.OBSIDIAN_MINIMAL,
     val widgetStyle: WidgetStyle = WidgetStyle.FROSTED_DARK,
     val graphStyle: GraphStyle = GraphStyle.SMOOTH_LINE,
     val showDailyTab: Boolean = true,
+    val showWorkLogTab: Boolean = false,
     val showLibraryTab: Boolean = true,
+    val showNotesTab: Boolean = true,
     val showScheduleTab: Boolean = true,
-    val showStatsTab: Boolean = true
+    val showStatsTab: Boolean = true,
+    val dashboardShortcuts: String = "DAILY,BOOKS,NOTES,SCHEDULE,STATS,COMPLETION",
+    val dailyReminderEnabled: Boolean = true,
+    val dailyReminderIntervalMinutes: Int = 120,
+    val reminderRingtoneUri: String = ""
 )

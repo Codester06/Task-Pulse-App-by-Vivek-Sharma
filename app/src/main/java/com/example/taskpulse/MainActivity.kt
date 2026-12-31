@@ -24,6 +24,8 @@ import com.example.taskpulse.ui.SettingsDialog
 import com.example.taskpulse.ui.TaskFilter
 import com.example.taskpulse.ui.TaskListScreen
 import com.example.taskpulse.ui.TaskViewModel
+import com.example.taskpulse.ui.MandatoryMissedReasonDialog
+import com.example.taskpulse.ui.WelcomeNameDialog
 import androidx.compose.ui.graphics.Color
 import com.example.taskpulse.ui.theme.TaskPulseTheme
 
@@ -43,6 +45,15 @@ class MainActivity : ComponentActivity() {
         )
 
         val openAddOnLaunch = intent?.getBooleanExtra(EXTRA_OPEN_ADD, false) == true
+        requestNotificationPermissionIfNeeded()
+        val initialSettings = com.example.taskpulse.data.TaskRepository.get(this).getSettings()
+        com.example.taskpulse.reminder.ReminderScheduler.scheduleDailyCheck(
+            context = this,
+            enabled = initialSettings.dailyReminderEnabled,
+            intervalMinutes = initialSettings.dailyReminderIntervalMinutes,
+            ringtoneUri = initialSettings.reminderRingtoneUri
+        )
+        runCatching { com.example.taskpulse.reminder.ReminderReceiver.updatePermanentSilent(this) }
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -62,6 +73,32 @@ class MainActivity : ComponentActivity() {
                 accentColor = Color(state.accentArgb.toInt()),
                 layoutPreset = state.settings.layoutPreset
             ) {
+                if (state.settings.userName.isBlank()) {
+                    WelcomeNameDialog(
+                        logoStyle = state.settings.appLogoStyle,
+                        onSubmit = { enteredName, enteredFlex ->
+                            viewModel.updateSettings { it.copy(userName = enteredName, flexName = enteredFlex) }
+                        }
+                    )
+                } else {
+                    val todayIso = java.time.LocalDate.now().toString()
+                    val missedTask = state.allTasks.firstOrNull { task ->
+                        !task.isDone &&
+                            !task.isDaily &&
+                            task.scheduledDateIso != null &&
+                            task.scheduledDateIso < todayIso &&
+                            task.missedReason.isNullOrBlank()
+                    }
+                    if (missedTask != null) {
+                        MandatoryMissedReasonDialog(
+                            task = missedTask,
+                            onSaveReason = { reason ->
+                                viewModel.setTaskMissedReason(missedTask.id, reason)
+                            }
+                        )
+                    }
+                }
+
                 TaskListScreen(
                     state = state,
                     snackbarHostState = snackbarHostState,
@@ -81,7 +118,13 @@ class MainActivity : ComponentActivity() {
                     onAddBook = viewModel::addBook,
                     onUpdateBookPages = viewModel::updateBookPages,
                     onToggleBookTimer = viewModel::toggleBookTimer,
-                    onDeleteBook = viewModel::deleteBook
+                    onDeleteBook = viewModel::deleteBook,
+                    onLogOnWork = viewModel::logOnWork,
+                    onLogOffWork = viewModel::logOffWork,
+                    onDeleteWorkSession = viewModel::deleteWorkSession,
+                    onSaveNote = viewModel::saveNote,
+                    onTogglePinNote = viewModel::togglePinNote,
+                    onDeleteNote = viewModel::deleteNote
                 )
 
                 if (showAddSheet) {

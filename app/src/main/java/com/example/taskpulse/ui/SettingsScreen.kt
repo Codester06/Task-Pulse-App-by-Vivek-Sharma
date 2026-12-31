@@ -37,11 +37,13 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.TextFields
@@ -51,6 +53,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -75,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.taskpulse.data.AppLogoStyle
 import com.example.taskpulse.data.AppSettings
 import com.example.taskpulse.data.GraphStyle
 import com.example.taskpulse.data.HomeLayoutStyle
@@ -86,7 +91,12 @@ import com.example.taskpulse.data.NavLabelMode
 import com.example.taskpulse.data.WidgetStyle
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
 import android.widget.Toast
+import com.example.taskpulse.reminder.ReminderReceiver
+import com.example.taskpulse.reminder.ReminderScheduler
 import androidx.compose.ui.platform.LocalContext
 import com.example.taskpulse.widget.TaskWidgetReceiver
 import com.example.taskpulse.ui.theme.AccentPresets
@@ -98,13 +108,16 @@ import com.example.taskpulse.ui.theme.onAccentColor
 
 private enum class SettingsPage(val title: String, val subtitle: String) {
     MENU("Settings", "Customize every part of TaskPulse"),
+    PROFILE("Profile", "Your name & flex handle for sharing"),
     APP_LAYOUT("App Layout", "5 completely different screen structures"),
+    APP_LOGO("App Logo", "6 minimalist metaball emblems"),
     THEMES("Theme Colors", "8 color palettes extracted from your layouts"),
     COLORS("Accent Color", "Swatches & custom Hue slider"),
-    FONTS("Font Style", "11 offline bundled fonts applied app-wide"),
-    NAVIGATION("Navigation", "5 unique floating bar styles & tabs"),
+    FONTS("Font Style", "17 offline bundled fonts applied app-wide"),
+    NAVIGATION("Navigation", "Choose which tabs appear in the bar"),
     LAYOUT("Density & Graphs", "Card detail level & 8 modern chart styles"),
     WIDGETS("Widget Styles", "8 modern home screen widget layouts"),
+    REMINDERS("Daily Reminders", "Periodic alerts & custom alarm ringtone"),
     BACKUP("Backup & Restore", "Save or restore a local JSON file"),
     ABOUT("About", "Creator & app information")
 }
@@ -122,7 +135,27 @@ fun SettingsDialog(
     onClearAllData: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val accent = LocalAccentColor.current
+    // Hold uncommitted draft state locally — nothing applies to the real app until you tap "Save & Back"!
+    val initialSavedSettings = settings
+    val initialSavedStyle = currentStyle
+    val initialSavedAccent = currentAccentArgb
+    var draftSettings by remember(settings) { mutableStateOf(settings) }
+    var draftStyle by remember(currentStyle) { mutableStateOf(currentStyle) }
+    var draftAccentArgb by remember(currentAccentArgb) { mutableStateOf(currentAccentArgb) }
+    val commitSettings = onUpdateSettings
+    val commitFont = onSelectFont
+    val commitAccent = onSelectAccent
+    run {
+        val settings = draftSettings
+        val currentStyle = draftStyle
+        val currentAccentArgb = draftAccentArgb
+        val onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit = { transform ->
+            draftSettings = transform(draftSettings)
+        }
+        val onSelectFont: (TaskFontStyle) -> Unit = { draftStyle = it }
+        val onSelectAccent: (Long) -> Unit = { draftAccentArgb = it }
+
+    val accent = Color(draftAccentArgb.toInt())
     var currentPage by remember { mutableStateOf(SettingsPage.MENU) }
 
     val initialHue = remember(currentAccentArgb) {
@@ -179,8 +212,15 @@ fun SettingsDialog(
                             .size(42.dp)
                             .clip(CircleShape)
                             .bounceClick {
-                                if (currentPage == SettingsPage.MENU) onDismiss()
-                                else currentPage = SettingsPage.MENU
+                                if (currentPage == SettingsPage.MENU) {
+                                    onDismiss()
+                                } else {
+                                    // Top-left Back arrow discards uncommitted draft changes
+                                    draftSettings = initialSavedSettings
+                                    draftStyle = initialSavedStyle
+                                    draftAccentArgb = initialSavedAccent
+                                    currentPage = SettingsPage.MENU
+                                }
                             }
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -228,11 +268,28 @@ fun SettingsDialog(
                         when (page) {
                             SettingsPage.MENU -> {
                                 SettingsCategoryCard(
+                                    icon = Icons.Rounded.Person,
+                                    title = "Profile",
+                                    value = listOfNotNull(
+                                        settings.userName.takeIf { it.isNotBlank() },
+                                        settings.flexName.takeIf { it.isNotBlank() }
+                                    ).joinToString(" • ").ifBlank { "Set your name & flex handle" },
+                                    accent = accent,
+                                    onClick = { currentPage = SettingsPage.PROFILE }
+                                )
+                                SettingsCategoryCard(
                                     icon = Icons.Rounded.ViewAgenda,
                                     title = "App Layout",
                                     value = "${settings.homeLayoutStyle.label} • 5 real layouts",
                                     accent = accent,
                                     onClick = { currentPage = SettingsPage.APP_LAYOUT }
+                                )
+                                SettingsCategoryCard(
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    title = "App Logo",
+                                    value = "${settings.appLogoStyle.label} (${settings.appLogoStyle.code}) • 6 emblems",
+                                    accent = accent,
+                                    onClick = { currentPage = SettingsPage.APP_LOGO }
                                 )
                                 SettingsCategoryCard(
                                     icon = Icons.Rounded.DashboardCustomize,
@@ -258,7 +315,7 @@ fun SettingsDialog(
                                 SettingsCategoryCard(
                                     icon = Icons.Rounded.Navigation,
                                     title = "Navigation",
-                                    value = "${settings.navStyle.label} • ${settings.navLabelMode.label}",
+                                    value = "Visible tabs",
                                     accent = accent,
                                     onClick = { currentPage = SettingsPage.NAVIGATION }
                                 )
@@ -277,6 +334,17 @@ fun SettingsDialog(
                                     onClick = { currentPage = SettingsPage.WIDGETS }
                                 )
                                 SettingsCategoryCard(
+                                    icon = Icons.Rounded.NotificationsActive,
+                                    title = "Daily Reminders",
+                                    value = if (settings.dailyReminderEnabled) {
+                                        "Every ${if (settings.dailyReminderIntervalMinutes % 60 == 0) "${settings.dailyReminderIntervalMinutes / 60}h" else "${settings.dailyReminderIntervalMinutes}m"} • custom sound"
+                                    } else {
+                                        "Paused"
+                                    },
+                                    accent = accent,
+                                    onClick = { currentPage = SettingsPage.REMINDERS }
+                                )
+                                SettingsCategoryCard(
                                     icon = Icons.Rounded.Backup,
                                     title = "Backup & Restore",
                                     value = "Local JSON export & import",
@@ -290,6 +358,72 @@ fun SettingsDialog(
                                     accent = accent,
                                     onClick = { currentPage = SettingsPage.ABOUT }
                                 )
+                            }
+
+                            SettingsPage.PROFILE -> {
+                                var nameDraft by remember(settings.userName) { mutableStateOf(settings.userName) }
+                                var flexDraft by remember(settings.flexName) { mutableStateOf(settings.flexName) }
+
+                                Surface(
+                                    shape = RoundedCornerShape(Palette.cardRadiusDp.dp),
+                                    color = Palette.SurfaceDark,
+                                    border = if (Palette.cardBorderDp > 0f) BorderStroke(Palette.cardBorderDp.dp, Palette.BorderHairline) else null,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Text(
+                                            text = "Display & Share Identity",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = Palette.TextPrimary
+                                        )
+                                        Text(
+                                            text = "Your name appears beneath the Home greeting. Your flex name appears bold in the bottom-right corner of shared analytics cards with your real name underneath.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Palette.TextSecondary
+                                        )
+                                        OutlinedTextField(
+                                            value = nameDraft,
+                                            onValueChange = {
+                                                nameDraft = it
+                                                onUpdateSettings { s -> s.copy(userName = it) }
+                                            },
+                                            label = { Text("Your Name") },
+                                            placeholder = { Text("e.g. Vivek Sharma") },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(16.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = accent,
+                                                unfocusedBorderColor = Palette.BorderHairline,
+                                                focusedTextColor = Palette.TextPrimary,
+                                                unfocusedTextColor = Palette.TextPrimary,
+                                                cursorColor = accent
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        OutlinedTextField(
+                                            value = flexDraft,
+                                            onValueChange = {
+                                                flexDraft = it
+                                                onUpdateSettings { s -> s.copy(flexName = it) }
+                                            },
+                                            label = { Text("Flex Name (for sharing)") },
+                                            placeholder = { Text("e.g. @codester06") },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(16.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = accent,
+                                                unfocusedBorderColor = Palette.BorderHairline,
+                                                focusedTextColor = Palette.TextPrimary,
+                                                unfocusedTextColor = Palette.TextPrimary,
+                                                cursorColor = accent
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
                             }
 
                             SettingsPage.APP_LAYOUT -> {
@@ -306,6 +440,63 @@ fun SettingsDialog(
                                         accent = accent,
                                         onClick = { onUpdateSettings { it.copy(homeLayoutStyle = layout) } }
                                     )
+                                }
+                            }
+
+                            SettingsPage.APP_LOGO -> {
+                                Text(
+                                    text = "Pick your minimal emblem shown cleanly inside the app header — logo only, no text.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Palette.TextSecondary
+                                )
+                                AppLogoStyle.entries.chunked(2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        pair.forEach { logo ->
+                                            val selected = settings.appLogoStyle == logo
+                                            Surface(
+                                                shape = RoundedCornerShape(Palette.cardRadiusDp.dp),
+                                                color = if (selected) accent.accentSoftBg() else Palette.SurfaceDark,
+                                                border = when {
+                                                    selected -> BorderStroke(2.dp, accent)
+                                                    Palette.cardBorderDp > 0f -> BorderStroke(Palette.cardBorderDp.dp, Palette.BorderHairline)
+                                                    else -> null
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(Palette.cardRadiusDp.dp))
+                                                    .bounceClick {
+                                                        onUpdateSettings { it.copy(appLogoStyle = logo) }
+                                                    }
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(vertical = 22.dp, horizontal = 12.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    MetaballLogo(
+                                                        style = logo,
+                                                        color = if (selected) accent else Palette.TextPrimary,
+                                                        modifier = Modifier.size(52.dp)
+                                                    )
+                                                    Text(
+                                                        text = logo.label,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = if (selected) accent else Palette.TextPrimary
+                                                    )
+                                                    Text(
+                                                        text = "(${logo.code})",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Palette.TextMuted
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
@@ -561,75 +752,6 @@ fun SettingsDialog(
                             }
 
                             SettingsPage.NAVIGATION -> {
-                                Text("Navigation Bar Form", style = MaterialTheme.typography.labelLarge, color = Palette.TextSecondary)
-                                NavBarStyle.entries.forEach { style ->
-                                    SelectableRowCard(
-                                        title = style.label,
-                                        subtitle = style.subtitle,
-                                        selected = settings.navStyle == style,
-                                        accent = accent,
-                                        onClick = { onUpdateSettings { it.copy(navStyle = style) } }
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text("Label Display", style = MaterialTheme.typography.labelLarge, color = Palette.TextSecondary)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    NavLabelMode.entries.forEach { mode ->
-                                        val selected = settings.navLabelMode == mode
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = if (selected) accent else Palette.SurfaceDark,
-                                            border = BorderStroke(1.dp, if (selected) accent else Palette.BorderHairline),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .bounceClick { onUpdateSettings { it.copy(navLabelMode = mode) } }
-                                        ) {
-                                            Box(modifier = Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = mode.label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (selected) accent.onAccentColor() else Palette.TextPrimary
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text("Navigation Icon Pack", style = MaterialTheme.typography.labelLarge, color = Palette.TextSecondary)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    NavIconPack.entries.forEach { pack ->
-                                        val selected = settings.navIconPack == pack
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = if (selected) accent else Palette.SurfaceDark,
-                                            border = BorderStroke(1.dp, if (selected) accent else Palette.BorderHairline),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .bounceClick { onUpdateSettings { it.copy(navIconPack = pack) } }
-                                        ) {
-                                            Box(modifier = Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = pack.label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (selected) accent.onAccentColor() else Palette.TextPrimary,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(6.dp))
                                 Text("Visible Tabs (Home always pinned)", style = MaterialTheme.typography.labelLarge, color = Palette.TextSecondary)
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
@@ -640,7 +762,10 @@ fun SettingsDialog(
                                         TabToggleRow("Daily Compulsory", settings.showDailyTab, accent) { v ->
                                             onUpdateSettings { it.copy(showDailyTab = v) }
                                         }
-                                        TabToggleRow("Library (Books, Novels & Reads)", settings.showLibraryTab, accent) { v ->
+                                        TabToggleRow("Work Log (Log On / Off)", settings.showWorkLogTab, accent) { v ->
+                                            onUpdateSettings { it.copy(showWorkLogTab = v) }
+                                        }
+                                        TabToggleRow("Library & Notes", settings.showLibraryTab, accent) { v ->
                                             onUpdateSettings { it.copy(showLibraryTab = v) }
                                         }
                                         TabToggleRow("Schedule (Past & Future)", settings.showScheduleTab, accent) { v ->
@@ -648,6 +773,34 @@ fun SettingsDialog(
                                         }
                                         TabToggleRow("Stats & Screen Time", settings.showStatsTab, accent) { v ->
                                             onUpdateSettings { it.copy(showStatsTab = v) }
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text("Dashboard Shortcut Grid (choose your tiles)", style = MaterialTheme.typography.labelLarge, color = Palette.TextSecondary)
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = Palette.SurfaceDark,
+                                    border = BorderStroke(1.dp, Palette.BorderHairline)
+                                ) {
+                                    val activeKeys = settings.dashboardShortcuts.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+                                    val options = listOf(
+                                        "DAILY" to "Daily Compulsory",
+                                        "BOOKS" to "Library",
+                                        "NOTES" to "Notes",
+                                        "SCHEDULE" to "Task Schedule",
+                                        "STATS" to "Performance Stats",
+                                        "COMPLETION" to "Completion Graph"
+                                    )
+                                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        options.forEach { (key, label) ->
+                                            TabToggleRow(label, key in activeKeys, accent) { checked ->
+                                                val next = activeKeys.toMutableSet().apply {
+                                                    if (checked) add(key) else remove(key)
+                                                }.joinToString(",")
+                                                onUpdateSettings { it.copy(dashboardShortcuts = next) }
+                                            }
                                         }
                                     }
                                 }
@@ -740,6 +893,128 @@ fun SettingsDialog(
                                         accent = accent,
                                         onClick = { onUpdateSettings { it.copy(widgetStyle = wStyle) } }
                                     )
+                                }
+                            }
+
+                            SettingsPage.REMINDERS -> {
+                                val ctx = LocalContext.current
+                                val currentRingtoneTitle = remember(settings.reminderRingtoneUri) {
+                                    if (settings.reminderRingtoneUri.isBlank()) {
+                                        "Default notification sound"
+                                    } else {
+                                        runCatching {
+                                            RingtoneManager.getRingtone(ctx, Uri.parse(settings.reminderRingtoneUri))
+                                                ?.getTitle(ctx) ?: "Custom sound"
+                                        }.getOrDefault("Custom sound")
+                                    }
+                                }
+                                val ringtonePicker = rememberLauncherForActivityResult(
+                                    ActivityResultContracts.StartActivityForResult()
+                                ) { result ->
+                                    @Suppress("DEPRECATION")
+                                    val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+                                    val uriStr = uri?.toString() ?: ""
+                                    onUpdateSettings { it.copy(reminderRingtoneUri = uriStr) }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(Palette.cardRadiusDp.dp),
+                                    color = Palette.SurfaceDark,
+                                    border = if (Palette.cardBorderDp > 0f) BorderStroke(Palette.cardBorderDp.dp, Palette.BorderHairline) else null,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        TabToggleRow(
+                                            label = "Remind incomplete daily tasks",
+                                            checked = settings.dailyReminderEnabled,
+                                            accent = accent
+                                        ) { enabled ->
+                                            onUpdateSettings { it.copy(dailyReminderEnabled = enabled) }
+                                        }
+
+                                        Text(
+                                            text = "Repeat Interval (daily tasks only)",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Palette.TextSecondary
+                                        )
+                                        val intervals = listOf(30 to "30m", 60 to "1h", 120 to "2h", 180 to "3h", 240 to "4h", 360 to "6h")
+                                        intervals.chunked(3).forEach { row ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                row.forEach { (mins, lbl) ->
+                                                    val selected = settings.dailyReminderIntervalMinutes == mins
+                                                    Surface(
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = if (selected) accent else Palette.SurfaceElevated,
+                                                        border = BorderStroke(1.dp, if (selected) accent else Palette.BorderHairline),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .bounceClick {
+                                                                onUpdateSettings { it.copy(dailyReminderIntervalMinutes = mins) }
+                                                            }
+                                                    ) {
+                                                        Box(modifier = Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                                                            Text(
+                                                                text = lbl,
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                color = if (selected) accent.onAccentColor() else Palette.TextPrimary
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Text(
+                                            text = "Alarm / Notification Ringtone",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Palette.TextSecondary
+                                        )
+                                        SelectableRowCard(
+                                            title = currentRingtoneTitle,
+                                            subtitle = "Tap to pick any alarm, chime, or custom sound",
+                                            selected = true,
+                                            accent = accent,
+                                            onClick = {
+                                                val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
+                                                    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose Reminder Sound")
+                                                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                                    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                                    if (settings.reminderRingtoneUri.isNotBlank()) {
+                                                        putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(settings.reminderRingtoneUri))
+                                                    }
+                                                }
+                                                ringtonePicker.launch(intent)
+                                            }
+                                        )
+
+                                        Button(
+                                            onClick = {
+                                                val testIntent = Intent(ctx, ReminderReceiver::class.java).apply {
+                                                    action = ReminderScheduler.ACTION_DAILY_CHECK
+                                                }
+                                                ctx.sendBroadcast(testIntent)
+                                                Toast.makeText(ctx, "Sending test daily alert…", Toast.LENGTH_SHORT).show()
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = accent,
+                                                contentColor = accent.onAccentColor()
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                        ) {
+                                            Text("Preview Notification & Sound", style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    }
                                 }
                             }
 
@@ -903,10 +1178,10 @@ fun SettingsDialog(
                                                 .border(2.dp, accent, CircleShape),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text(
-                                                text = "VS",
-                                                style = MaterialTheme.typography.headlineMedium,
-                                                color = accent
+                                            MetaballLogo(
+                                                style = settings.appLogoStyle,
+                                                color = accent,
+                                                modifier = Modifier.size(40.dp)
                                             )
                                         }
                                         Column(
@@ -951,7 +1226,14 @@ fun SettingsDialog(
                             .padding(horizontal = 20.dp, vertical = 12.dp)
                     ) {
                         Button(
-                            onClick = { currentPage = SettingsPage.MENU },
+                            onClick = {
+                                if (currentPage != SettingsPage.ABOUT) {
+                                    commitSettings { draftSettings }
+                                    commitFont(draftStyle)
+                                    commitAccent(draftAccentArgb)
+                                }
+                                currentPage = SettingsPage.MENU
+                            },
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = accent,
@@ -970,6 +1252,7 @@ fun SettingsDialog(
                 }
             }
         }
+    }
     }
 }
 

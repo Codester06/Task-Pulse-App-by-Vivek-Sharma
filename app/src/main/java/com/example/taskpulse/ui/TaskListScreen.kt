@@ -49,6 +49,8 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -65,6 +67,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Today
@@ -125,41 +128,20 @@ import java.util.Locale
 private enum class AppTab(val label: String) {
     HOME("Home"),
     DAILY("Daily"),
+    WORKLOG("Log"),
     BOOKS("Library"),
+    NOTES("Notes"),
     SCHEDULE("Schedule"),
     STATS("Stats");
 
-    fun iconFor(pack: NavIconPack): ImageVector = when (this) {
-        HOME -> when (pack) {
-            NavIconPack.CLASSIC -> Icons.Rounded.Home
-            NavIconPack.MINIMAL -> Icons.Rounded.SpaceDashboard
-            NavIconPack.CYBER -> Icons.Rounded.Dashboard
-            NavIconPack.STUDIO -> Icons.Rounded.Home
-        }
-        DAILY -> when (pack) {
-            NavIconPack.CLASSIC -> Icons.Rounded.Repeat
-            NavIconPack.MINIMAL -> Icons.Rounded.Loop
-            NavIconPack.CYBER -> Icons.Rounded.Bolt
-            NavIconPack.STUDIO -> Icons.Rounded.AllInclusive
-        }
-        BOOKS -> when (pack) {
-            NavIconPack.CLASSIC -> Icons.AutoMirrored.Rounded.MenuBook
-            NavIconPack.MINIMAL -> Icons.Rounded.AutoStories
-            NavIconPack.CYBER -> Icons.Rounded.Bookmarks
-            NavIconPack.STUDIO -> Icons.Rounded.LocalLibrary
-        }
-        SCHEDULE -> when (pack) {
-            NavIconPack.CLASSIC -> Icons.Rounded.CalendarMonth
-            NavIconPack.MINIMAL -> Icons.Rounded.Event
-            NavIconPack.CYBER -> Icons.Rounded.DateRange
-            NavIconPack.STUDIO -> Icons.Rounded.Today
-        }
-        STATS -> when (pack) {
-            NavIconPack.CLASSIC -> Icons.Rounded.Insights
-            NavIconPack.MINIMAL -> Icons.Rounded.BarChart
-            NavIconPack.CYBER -> Icons.AutoMirrored.Rounded.TrendingUp
-            NavIconPack.STUDIO -> Icons.Rounded.Leaderboard
-        }
+    fun iconFor(@Suppress("UNUSED_PARAMETER") pack: NavIconPack): ImageVector = when (this) {
+        HOME -> Icons.Rounded.SpaceDashboard
+        DAILY -> Icons.Rounded.Bolt
+        WORKLOG -> Icons.Rounded.Timer
+        BOOKS -> Icons.Rounded.AutoStories
+        NOTES -> Icons.Rounded.StickyNote2
+        SCHEDULE -> Icons.Rounded.Event
+        STATS -> Icons.Rounded.Insights
     }
 }
 
@@ -202,8 +184,8 @@ private fun AnimatedNavIcon(
                 scale.snapTo(1.28f)
                 scale.animateTo(1.14f, tween(200))
             }
-            // Home bounces softly!
-            AppTab.HOME -> {
+            // Home, Work Log & Notes bounce softly!
+            AppTab.HOME, AppTab.WORKLOG, AppTab.NOTES -> {
                 scale.snapTo(0.84f)
                 scale.animateTo(1.16f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
             }
@@ -242,7 +224,13 @@ fun TaskListScreen(
     onAddBook: (String, String, String, String?, Int, Int, Int?) -> Unit,
     onUpdateBookPages: (String, Int) -> Unit,
     onToggleBookTimer: (String) -> Unit,
-    onDeleteBook: (String) -> Unit
+    onDeleteBook: (String) -> Unit,
+    onLogOnWork: (String, String) -> Unit = { _, _ -> },
+    onLogOffWork: () -> Unit = {},
+    onDeleteWorkSession: (String) -> Unit = {},
+    onSaveNote: (String?, String, String, String) -> Unit = { _, _, _, _ -> },
+    onTogglePinNote: (String) -> Unit = {},
+    onDeleteNote: (String) -> Unit = {}
 ) {
     val settings = state.settings
     val visibleTabs = remember(settings) {
@@ -254,6 +242,8 @@ fun TaskListScreen(
             if (settings.showStatsTab) add(AppTab.STATS)
         }
     }
+    var showWorkLogOverlay by remember { mutableStateOf(false) }
+    var openNotesInLibrary by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { visibleTabs.size })
     val coroutineScope = rememberCoroutineScope()
     val hasRunningTimer = state.allTasks.any { it.isTimerRunning }
@@ -341,7 +331,28 @@ fun TaskListScreen(
                                         onToggleDaily = onToggleDaily,
                                         onDeleteTask = onDeleteTask,
                                         onClearCompleted = onClearCompleted,
-                                        onOpenAddSheet = { onOpenAddSheet(null) },
+                                        onOpenAddSheet = {
+                                            showWorkLogOverlay = true
+                                        },
+                                        onNavigateToTab = { tab ->
+                                            when (tab) {
+                                                AppTab.WORKLOG -> showWorkLogOverlay = true
+                                                AppTab.NOTES -> {
+                                                    openNotesInLibrary = true
+                                                    val idx = visibleTabs.indexOf(AppTab.BOOKS)
+                                                    if (idx >= 0) coroutineScope.launch { pagerState.scrollToPage(idx) }
+                                                }
+                                                AppTab.BOOKS -> {
+                                                    openNotesInLibrary = false
+                                                    val idx = visibleTabs.indexOf(AppTab.BOOKS)
+                                                    if (idx >= 0) coroutineScope.launch { pagerState.scrollToPage(idx) }
+                                                }
+                                                else -> {
+                                                    val idx = visibleTabs.indexOf(tab)
+                                                    if (idx >= 0) coroutineScope.launch { pagerState.scrollToPage(idx) }
+                                                }
+                                            }
+                                        },
                                         onOpenStyleSheet = onOpenStyleSheet
                                     )
 
@@ -362,15 +373,79 @@ fun TaskListScreen(
                                         onOpenStyleSheet = onOpenStyleSheet
                                     )
 
-                                    AppTab.BOOKS -> BooksTabContent(
-                                        books = state.books,
+                                    AppTab.WORKLOG -> WorkLogTabContent(
+                                        activeSession = state.activeWorkSession,
+                                        sessions = state.workSessions,
+                                        layoutStyle = state.settings.homeLayoutStyle,
                                         isActive = isActivePage,
                                         visitKey = tabVisitCount,
-                                        onAddBook = onAddBook,
-                                        onUpdatePages = onUpdateBookPages,
-                                        onToggleBookTimer = onToggleBookTimer,
-                                        onDeleteBook = onDeleteBook
+                                        onLogOn = onLogOnWork,
+                                        onLogOff = onLogOffWork,
+                                        onDeleteSession = onDeleteWorkSession
                                     )
+
+                                    AppTab.BOOKS -> {
+                                        var showNotesPane by remember { mutableStateOf(openNotesInLibrary) }
+                                        LaunchedEffect(openNotesInLibrary) {
+                                            showNotesPane = openNotesInLibrary
+                                        }
+                                        Column(modifier = Modifier.fillMaxSize()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                listOf(false to "Library", true to "Notes").forEach { (isNotes, lbl) ->
+                                                    val sel = showNotesPane == isNotes
+                                                    Surface(
+                                                        shape = RoundedCornerShape(14.dp),
+                                                        color = if (sel) accent else Palette.SurfaceDark,
+                                                        border = BorderStroke(1.dp, if (sel) accent else Palette.BorderHairline),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clip(RoundedCornerShape(14.dp))
+                                                            .bounceClick { showNotesPane = isNotes }
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier.padding(vertical = 9.dp),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(
+                                                                text = lbl,
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                color = if (sel) accent.onAccentColor() else Palette.TextSecondary
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (showNotesPane) {
+                                                NotesTabContent(
+                                                    notes = state.notes,
+                                                    layoutStyle = state.settings.homeLayoutStyle,
+                                                    isActive = isActivePage,
+                                                    visitKey = tabVisitCount,
+                                                    onSaveNote = onSaveNote,
+                                                    onTogglePin = onTogglePinNote,
+                                                    onDeleteNote = onDeleteNote
+                                                )
+                                            } else {
+                                                BooksTabContent(
+                                                    books = state.books,
+                                                    layoutStyle = state.settings.homeLayoutStyle,
+                                                    isActive = isActivePage,
+                                                    visitKey = tabVisitCount,
+                                                    onAddBook = onAddBook,
+                                                    onUpdatePages = onUpdateBookPages,
+                                                    onToggleBookTimer = onToggleBookTimer,
+                                                    onDeleteBook = onDeleteBook
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    AppTab.NOTES -> Unit
 
                                     AppTab.SCHEDULE -> ScheduleTabContent(
                                         state = state,
@@ -387,6 +462,10 @@ fun TaskListScreen(
                                         summary = state.performance,
                                         selectedRange = state.statsRange,
                                         graphStyle = state.settings.graphStyle,
+                                        layoutStyle = state.settings.homeLayoutStyle,
+                                        workSessions = state.workSessions,
+                                        activeWorkSession = state.activeWorkSession,
+                                        books = state.books,
                                         isActive = isActivePage,
                                         visitKey = tabVisitCount,
                                         onRangeSelected = onStatsRangeSelected,
@@ -402,9 +481,34 @@ fun TaskListScreen(
 
                 pagerBlock(Modifier.fillMaxSize())
 
+                // Floating Add Task FAB pinned at bottom-right right above the nav bar
+                val currentTab = visibleTabs.getOrNull(pagerState.currentPage)
+                if (currentTab == AppTab.HOME || currentTab == AppTab.DAILY || currentTab == AppTab.SCHEDULE) {
+                    Surface(
+                        shape = CircleShape,
+                        color = accent,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 20.dp, bottom = 96.dp)
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .bounceClick { onOpenAddSheet(null) }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Add,
+                                contentDescription = "Add task",
+                                tint = accent.onAccentColor(),
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                }
+
                 FloatingBottomNavBar(
                     tabs = visibleTabs,
-                    navStyle = settings.navStyle,
+                    navStyle = NavBarStyle.FLOATING_PILL,
                     labelMode = settings.navLabelMode,
                     iconPack = settings.navIconPack,
                     activeIndex = pagerState.currentPage,
@@ -412,13 +516,17 @@ fun TaskListScreen(
                     onQuickAdd = { onOpenAddSheet(null) },
                     onTabSelected = { idx ->
                         coroutineScope.launch {
-                            pagerState.animateScrollToPage(
-                                page = idx,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
+                            if (kotlin.math.abs(idx - pagerState.currentPage) > 1) {
+                                pagerState.scrollToPage(idx)
+                            } else {
+                                pagerState.animateScrollToPage(
+                                    page = idx,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
                                 )
-                            )
+                            }
                         }
                     },
                     modifier = Modifier
@@ -427,6 +535,55 @@ fun TaskListScreen(
                         .padding(bottom = 14.dp, start = 16.dp, end = 16.dp)
                         .widthIn(max = 520.dp)
                 )
+
+                if (showWorkLogOverlay) {
+                    androidx.compose.ui.window.Dialog(
+                        onDismissRequest = { showWorkLogOverlay = false },
+                        properties = androidx.compose.ui.window.DialogProperties(
+                            usePlatformDefaultWidth = false,
+                            decorFitsSystemWindows = false
+                        )
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Palette.BgBlack)
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
+                        ) {
+                            WorkLogTabContent(
+                                activeSession = state.activeWorkSession,
+                                sessions = state.workSessions,
+                                layoutStyle = state.settings.homeLayoutStyle,
+                                isActive = true,
+                                visitKey = tabVisitCount,
+                                onLogOn = onLogOnWork,
+                                onLogOff = onLogOffWork,
+                                onDeleteSession = onDeleteWorkSession
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = Palette.SurfaceDark.copy(alpha = 0.85f),
+                                border = BorderStroke(1.dp, Palette.BorderHairline),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 12.dp, end = 16.dp)
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .bounceClick { showWorkLogOverlay = false }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Close Work Log",
+                                        tint = Palette.TextPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -446,7 +603,8 @@ private fun HomeTabContent(
     onDeleteTask: (String) -> Unit,
     onClearCompleted: () -> Unit,
     onOpenAddSheet: () -> Unit,
-    onOpenStyleSheet: () -> Unit
+    onOpenStyleSheet: () -> Unit,
+    onNavigateToTab: (AppTab) -> Unit = {}
 ) {
     val greeting = when (LocalTime.now().hour) {
         in 5..11 -> "Good Morning"
@@ -477,6 +635,8 @@ private fun HomeTabContent(
                 HomeHeaderBar(
                     greeting = greeting,
                     remainingCount = state.remainingCount,
+                    logoStyle = state.settings.appLogoStyle,
+                    userName = state.settings.userName,
                     onOpenAddSheet = onOpenAddSheet,
                     onOpenStyleSheet = onOpenStyleSheet
                 )
@@ -531,7 +691,7 @@ private fun HomeTabContent(
             ) {
                 item(key = "bento_hdr") {
                     PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 0) {
-                        HomeHeaderBar(greeting, state.remainingCount, onOpenAddSheet, onOpenStyleSheet)
+                        HomeHeaderBar(greeting, state.remainingCount, onOpenAddSheet, onOpenStyleSheet, state.settings.appLogoStyle, state.settings.userName)
                     }
                 }
                 item(key = "bento_kpis_1") {
@@ -629,7 +789,7 @@ private fun HomeTabContent(
             ) {
                 item(key = "list_hdr") {
                     PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 0) {
-                        HomeHeaderBar(greeting, state.remainingCount, onOpenAddSheet, onOpenStyleSheet)
+                        HomeHeaderBar(greeting, state.remainingCount, onOpenAddSheet, onOpenStyleSheet, state.settings.appLogoStyle, state.settings.userName)
                     }
                 }
                 item(key = "list_bar") {
@@ -738,7 +898,7 @@ private fun HomeTabContent(
             ) {
                 item(key = "spot_hdr") {
                     PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 0) {
-                        HomeHeaderBar(greeting, state.remainingCount, onOpenAddSheet, onOpenStyleSheet)
+                        HomeHeaderBar(greeting, state.remainingCount, onOpenAddSheet, onOpenStyleSheet, state.settings.appLogoStyle, state.settings.userName)
                     }
                 }
                 if (spotlight != null) {
@@ -901,45 +1061,138 @@ private fun HomeTabContent(
             }
         }
 
-        // LAYOUT 5: DAY TIMELINE — Vertical time-rail right on Home
+        // LAYOUT 5: FLASHY FLARE · S-RANK — Executive Command Center (zero timeline rails!)
         HomeLayoutStyle.TIMELINE_BOARD -> {
             val gauge = rememberSpeedometerFraction(actualRatio, visitKey, isActive)
+            val pct = (gauge * 100f).toInt().coerceIn(0, 100)
+            val highCount = allVisible.count { !it.isDone && it.priority == TaskPriority.HIGH }
+            val spotlight = allVisible.firstOrNull { !it.isDone } ?: allVisible.firstOrNull()
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 112.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item(key = "tl_hdr") {
+                item(key = "ff_hdr") {
                     PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 0) {
-                        HomeHeaderBar(greeting, state.remainingCount, onOpenAddSheet, onOpenStyleSheet)
+                        HomeHeaderBar(greeting, state.remainingCount, onOpenAddSheet, onOpenStyleSheet, state.settings.appLogoStyle, state.settings.userName)
                     }
                 }
-                item(key = "tl_pill") {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = Palette.SurfaceDark,
-                        border = BorderStroke(1.dp, Palette.BorderHairline)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                item(key = "ff_command_banner") {
+                    PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 35) {
+                        QuickShortcutsGrid(
+                            enabledKeys = state.settings.dashboardShortcuts,
+                            onNavigateToTab = onNavigateToTab,
+                            onOpenSettings = onOpenStyleSheet
+                        )
+                    }
+                }
+                item(key = "ff_command_banner_card") {
+                    PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 45) {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = Palette.SurfaceDark,
+                            border = BorderStroke(1.5.dp, accent.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Day Timeline • ${state.completedCount}/$totalAll done", style = MaterialTheme.typography.labelLarge, color = Palette.TextPrimary)
-                            Text("${(gauge * 100).toInt()}%", style = MaterialTheme.typography.titleMedium, color = accent)
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "S-RANK COMMAND CENTER",
+                                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                                            color = accent
+                                        )
+                                        Text(
+                                            text = "${state.completedCount} of $totalAll missions cleared",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Palette.TextSecondary
+                                        )
+                                    }
+                                    Text(
+                                        text = "$pct%",
+                                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp),
+                                        color = accent
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(10.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(Palette.SurfaceElevated)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(gauge.coerceIn(0f, 1f))
+                                            .height(10.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(accent)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    BentoMetricTile("${state.remainingCount}", "Left", Palette.TextPrimary, Palette.SurfaceElevated, Modifier.weight(1f))
+                                    BentoMetricTile("${state.dailyDoneCount}/${state.dailyTotalCount}", "Daily", accent, accent.accentSoftBg(), Modifier.weight(1f))
+                                    BentoMetricTile("$highCount", "Urgent", Palette.HighText, Palette.HighBg, Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+                if (spotlight != null) {
+                    item(key = "ff_spotlight") {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = accent.accentSoftBg(),
+                            border = BorderStroke(1.5.dp, accent),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(22.dp))
+                                .bounceClick { onToggleTask(spotlight.id) }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text("NEXT MISSION", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.3.sp), color = accent)
+                                    Text(spotlight.title, style = MaterialTheme.typography.titleMedium, color = Palette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(if (spotlight.isDone) "Completed ✓" else "Tap to mark done", style = MaterialTheme.typography.bodySmall, color = Palette.TextSecondary)
+                                }
+                                Surface(shape = RoundedCornerShape(10.dp), color = accent) {
+                                    Text(
+                                        text = if (spotlight.isDone) "DONE" else "ACTIVE",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = accent.onAccentColor(),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
                 if (allVisible.isEmpty()) {
-                    item(key = "tl_empty") { EmptyStateCard("All Clear", "No tasks scheduled on today's timeline.") }
+                    item(key = "ff_empty") { EmptyStateCard("All Clear", "Zero active missions in queue.") }
                 } else {
-                    items(allVisible, key = { "htl_${it.id}" }) { task ->
-                        TimelineTaskRow(
+                    items(allVisible, key = { "hff_${it.id}" }) { task ->
+                        ModernTaskCard(
                             task = task,
+                            density = LayoutDensity.ADVANCED,
                             nowMillis = nowMillis,
-                            isFuture = false,
                             onToggle = { onToggleTask(task.id) },
-                            onToggleTimer = { onToggleTimer(task) }
+                            onToggleTimer = { onToggleTimer(task) },
+                            onToggleDaily = { onToggleDaily(task.id) },
+                            onDelete = { onDeleteTask(task.id) }
                         )
                     }
                 }
@@ -959,7 +1212,9 @@ private fun HomeTabContent(
                             greeting = greeting,
                             remainingCount = state.remainingCount,
                             onOpenAddSheet = onOpenAddSheet,
-                            onOpenStyleSheet = onOpenStyleSheet
+                            onOpenStyleSheet = onOpenStyleSheet,
+                            logoStyle = state.settings.appLogoStyle,
+                            userName = state.settings.userName
                         )
                     }
                 }
@@ -970,6 +1225,15 @@ private fun HomeTabContent(
                             style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 36.sp),
                             color = Palette.TextOnDark,
                             modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                }
+                item(key = "home_shortcuts_grid") {
+                    PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 60) {
+                        QuickShortcutsGrid(
+                            enabledKeys = state.settings.dashboardShortcuts,
+                            onNavigateToTab = onNavigateToTab,
+                            onOpenSettings = onOpenStyleSheet
                         )
                     }
                 }
@@ -1015,36 +1279,131 @@ private fun HomeTabContent(
 }
 
 @Composable
+private fun QuickShortcutsGrid(
+    enabledKeys: String = "DAILY,BOOKS,NOTES,SCHEDULE,STATS,COMPLETION",
+    onNavigateToTab: (AppTab) -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val accent = LocalAccentColor.current
+    val enabledSet = enabledKeys.split(",").map { it.trim() }.filter { it.isNotEmpty() && it != "WORKLOG" && it != "SETTINGS" }.toSet()
+    val allItems = listOf(
+        Triple("DAILY", "Daily", Icons.Rounded.Bolt),
+        Triple("BOOKS", "Library", Icons.Rounded.AutoStories),
+        Triple("NOTES", "Notes", Icons.Rounded.StickyNote2),
+        Triple("SCHEDULE", "Schedule", Icons.Rounded.Event),
+        Triple("STATS", "Stats", Icons.Rounded.Insights),
+        Triple("COMPLETION", "Completion", Icons.Rounded.ShowChart)
+    )
+    val items = allItems.filter { it.first in enabledSet }
+    if (items.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.chunked(3).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rowItems.forEach { (key, label, icon) ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Palette.SurfaceDark,
+                        border = BorderStroke(1.dp, Palette.BorderHairline),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .bounceClick {
+                                when (key) {
+                                    "DAILY" -> onNavigateToTab(AppTab.DAILY)
+                                    "BOOKS" -> onNavigateToTab(AppTab.BOOKS)
+                                    "NOTES" -> onNavigateToTab(AppTab.NOTES)
+                                    "SCHEDULE" -> onNavigateToTab(AppTab.SCHEDULE)
+                                    "STATS", "COMPLETION" -> onNavigateToTab(AppTab.STATS)
+                                }
+                            }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(accent.accentSoftBg()),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(17.dp))
+                            }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = Palette.TextPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                repeat(3 - rowItems.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HomeHeaderBar(
     greeting: String,
     remainingCount: Int,
     onOpenAddSheet: () -> Unit,
-    onOpenStyleSheet: () -> Unit
+    onOpenStyleSheet: () -> Unit,
+    logoStyle: com.example.taskpulse.data.AppLogoStyle = com.example.taskpulse.data.AppLogoStyle.QUAD_91,
+    userName: String = ""
 ) {
     val accent = LocalAccentColor.current
-    // Clean header with NO top-left TP logo badge!
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column {
-            Text(
-                text = greeting,
-                style = MaterialTheme.typography.titleMedium,
-                color = Palette.TextOnDark
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Logo ONLY — no app name text beside it
+            MetaballLogo(
+                style = logoStyle,
+                color = accent,
+                modifier = Modifier.size(30.dp)
             )
-            Text(
-                text = "$remainingCount tasks remaining",
-                style = MaterialTheme.typography.bodySmall,
-                color = Palette.TextMutedOnDark
-            )
+            Column {
+                Text(
+                    text = greeting,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Palette.TextOnDark
+                )
+                if (userName.isNotBlank()) {
+                    Text(
+                        text = userName,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = accent
+                    )
+                } else {
+                    Text(
+                        text = "$remainingCount tasks remaining",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.TextMutedOnDark
+                    )
+                }
+            }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Work Log quick-launch icon right on Dashboard header!
             Surface(
                 shape = CircleShape,
-                color = Palette.Ink,
+                color = accent.accentSoftBg(),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
@@ -1052,10 +1411,10 @@ private fun HomeHeaderBar(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        Icons.Rounded.Add,
-                        contentDescription = "Add task",
-                        tint = Palette.OnWhitePill,
-                        modifier = Modifier.size(22.dp)
+                        Icons.Rounded.Timer,
+                        contentDescription = "Open Work Log",
+                        tint = accent,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -1194,7 +1553,8 @@ private fun DailyTabContent(
     onToggleDaily: (String) -> Unit,
     onDeleteTask: (String) -> Unit,
     onOpenAddSheet: () -> Unit,
-    onOpenStyleSheet: () -> Unit
+    onOpenStyleSheet: () -> Unit,
+    onNavigateToTab: (AppTab) -> Unit = {}
 ) {
     val accent = LocalAccentColor.current
     val header: @Composable () -> Unit = {
@@ -1287,41 +1647,268 @@ private fun DailyTabContent(
             }
         }
     } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 108.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item(key = "daily_header") {
-                PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 0) {
-                    header()
+        val dailyLayout = state.settings.homeLayoutStyle
+        val dailyRatio = if (state.dailyTotalCount > 0) state.dailyDoneCount.toFloat() / state.dailyTotalCount else 0f
+        val dailyPct = (dailyRatio * 100f).toInt().coerceIn(0, 100)
+
+        when (dailyLayout) {
+            HomeLayoutStyle.BENTO_GRID -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 108.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item(key = "daily_bento_hdr") {
+                        PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 0) { header() }
+                    }
+                    item(key = "daily_bento_kpis") {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            BentoMetricTile("$dailyPct%", "Daily Done", accent, accent.accentSoftBg(), Modifier.weight(1f))
+                            BentoMetricTile("${state.dailyDoneCount}/${state.dailyTotalCount}", "Habits", Palette.TextPrimary, Palette.SurfaceDark, Modifier.weight(1f))
+                        }
+                    }
+                    if (state.dailyTasks.isEmpty()) {
+                        item(key = "empty_daily_bento") {
+                            EmptyStateCard("No Daily Tasks Yet", "Tap + to add daily habits.")
+                        }
+                    } else {
+                        items(state.dailyTasks.chunked(2).size) { rowIdx ->
+                            val pair = state.dailyTasks.chunked(2)[rowIdx]
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                pair.forEach { task ->
+                                    Surface(
+                                        shape = RoundedCornerShape(Palette.cardRadiusDp.dp),
+                                        color = if (task.isDone) accent.accentSoftBg() else Palette.SurfaceDark,
+                                        border = BorderStroke(1.dp, if (task.isDone) accent else Palette.BorderHairline),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(Palette.cardRadiusDp.dp))
+                                            .bounceClick { onToggleTask(task.id) }
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = if (task.isDone) "DONE" else "PENDING",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                                color = if (task.isDone) accent else Palette.TextMuted
+                                            )
+                                            Text(
+                                                text = task.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = Palette.TextPrimary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
-            item(key = "daily_progress_card") {
-                PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 65) {
-                    TodayProgressHeroCard(state = state, focusDaily = true, isActive = isActive, visitKey = visitKey)
-                }
-            }
-            if (state.dailyTasks.isEmpty()) {
-                item(key = "empty_daily") {
-                    PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 115) {
-                        EmptyStateCard(
-                            title = "No Daily Tasks Yet",
-                            subtitle = "Tap + to add habits like Book Reading (45m) or a 4–5 PM slot."
+
+            HomeLayoutStyle.COMPACT_CHECKLIST -> {
+                val pendingCount = state.dailyTasks.count { !it.isDone }
+                val highCount = state.dailyTasks.count { !it.isDone && it.priority == TaskPriority.HIGH }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 108.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item(key = "daily_elev_hdr") {
+                        PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 0) { header() }
+                    }
+                    item(key = "daily_elev_deck") {
+                        Surface(
+                            shape = RoundedCornerShape(Palette.heroRadiusDp.dp),
+                            color = Palette.SurfaceDark,
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("ELEVATED DAILY DECK", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp), color = accent)
+                                    Text("$dailyPct% DONE", style = MaterialTheme.typography.labelLarge, color = accent)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(10.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(Palette.SurfaceElevated)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(dailyRatio.coerceIn(0f, 1f))
+                                            .height(10.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(accent)
+                                    )
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    BentoMetricTile("$pendingCount", "Remaining", Palette.TextPrimary, Palette.SurfaceElevated, Modifier.weight(1f))
+                                    BentoMetricTile("$highCount", "High Priority", Palette.HighText, Palette.HighBg, Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                    items(state.dailyTasks, key = { it.id }) { task ->
+                        ModernTaskCard(
+                            task = task,
+                            density = LayoutDensity.ADVANCED,
+                            nowMillis = nowMillis,
+                            onToggle = { onToggleTask(task.id) },
+                            onToggleTimer = { onToggleTimer(task) },
+                            onToggleDaily = { onToggleDaily(task.id) },
+                            onDelete = { onDeleteTask(task.id) }
                         )
                     }
                 }
-            } else {
-                items(state.dailyTasks, key = { it.id }) { task ->
-                    ModernTaskCard(
-                        task = task,
-                        density = state.settings.layoutDensity,
-                        nowMillis = nowMillis,
-                        onToggle = { onToggleTask(task.id) },
-                        onToggleTimer = { onToggleTimer(task) },
-                        onToggleDaily = { onToggleDaily(task.id) },
-                        onDelete = { onDeleteTask(task.id) }
-                    )
+            }
+
+            HomeLayoutStyle.SPOTLIGHT_FOCUS -> {
+                val nextHabit = state.dailyTasks.firstOrNull { !it.isDone } ?: state.dailyTasks.firstOrNull()
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 108.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item(key = "daily_spot_hdr") {
+                        PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 0) { header() }
+                    }
+                    if (nextHabit != null) {
+                        item(key = "daily_spot_hero") {
+                            Surface(
+                                shape = RoundedCornerShape(Palette.heroRadiusDp.dp),
+                                color = accent.accentSoftBg(),
+                                border = BorderStroke(1.5.dp, accent),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(Palette.heroRadiusDp.dp))
+                                    .bounceClick { onToggleTask(nextHabit.id) }
+                            ) {
+                                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("NEXT DAILY HABIT", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp), color = accent)
+                                    Text(nextHabit.title, style = MaterialTheme.typography.headlineMedium, color = Palette.TextPrimary)
+                                    Text(
+                                        text = if (nextHabit.isDone) "Completed today ✓" else "Tap card to mark complete",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Palette.TextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    items(state.dailyTasks.filter { it.id != nextHabit?.id }, key = { it.id }) { task ->
+                        ModernTaskCard(
+                            task = task,
+                            density = state.settings.layoutDensity,
+                            nowMillis = nowMillis,
+                            onToggle = { onToggleTask(task.id) },
+                            onToggleTimer = { onToggleTimer(task) },
+                            onToggleDaily = { onToggleDaily(task.id) },
+                            onDelete = { onDeleteTask(task.id) }
+                        )
+                    }
+                }
+            }
+
+            HomeLayoutStyle.TIMELINE_BOARD -> {
+                val dailyPending = state.dailyTasks.count { !it.isDone }
+                val dailyUrgent = state.dailyTasks.count { !it.isDone && it.priority == TaskPriority.HIGH }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 108.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item(key = "daily_ff_hdr") {
+                        PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 0) { header() }
+                    }
+                    item(key = "daily_ff_deck") {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = Palette.SurfaceDark,
+                            border = BorderStroke(1.5.dp, accent.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column {
+                                        Text("S-RANK DAILY DECK", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp), color = accent)
+                                        Text("${state.dailyDoneCount} of ${state.dailyTotalCount} completed", style = MaterialTheme.typography.bodySmall, color = Palette.TextSecondary)
+                                    }
+                                    Text("$dailyPct%", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp), color = accent)
+                                }
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(Palette.SurfaceElevated)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(dailyRatio.coerceIn(0f, 1f)).height(10.dp).clip(RoundedCornerShape(5.dp)).background(accent)
+                                    )
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    BentoMetricTile("$dailyPending", "Left", Palette.TextPrimary, Palette.SurfaceElevated, Modifier.weight(1f))
+                                    BentoMetricTile("$dailyUrgent", "Urgent", Palette.HighText, Palette.HighBg, Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                    items(state.dailyTasks, key = { it.id }) { task ->
+                        ModernTaskCard(
+                            task = task,
+                            density = LayoutDensity.ADVANCED,
+                            nowMillis = nowMillis,
+                            onToggle = { onToggleTask(task.id) },
+                            onToggleTimer = { onToggleTimer(task) },
+                            onToggleDaily = { onToggleDaily(task.id) },
+                            onDelete = { onDeleteTask(task.id) }
+                        )
+                    }
+                }
+            }
+
+            else -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 108.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item(key = "daily_header") {
+                        PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 0) {
+                            header()
+                        }
+                    }
+                    item(key = "daily_progress_card") {
+                        PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 65) {
+                            TodayProgressHeroCard(state = state, focusDaily = true, isActive = isActive, visitKey = visitKey)
+                        }
+                    }
+                    if (state.dailyTasks.isEmpty()) {
+                        item(key = "empty_daily") {
+                            PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 115) {
+                                EmptyStateCard(
+                                    title = "No Daily Tasks Yet",
+                                    subtitle = "Tap + to add habits like Book Reading (45m) or a 4–5 PM slot."
+                                )
+                            }
+                        }
+                    } else {
+                        items(state.dailyTasks, key = { it.id }) { task ->
+                            ModernTaskCard(
+                                task = task,
+                                density = state.settings.layoutDensity,
+                                nowMillis = nowMillis,
+                                onToggle = { onToggleTask(task.id) },
+                                onToggleTimer = { onToggleTimer(task) },
+                                onToggleDaily = { onToggleDaily(task.id) },
+                                onDelete = { onDeleteTask(task.id) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1497,6 +2084,71 @@ private fun ScheduleTabContent(
                     }
                 }
             }
+            }
+        }
+
+        if (state.settings.homeLayoutStyle != HomeLayoutStyle.CLASSIC_HERO) {
+            item(key = "ff_schedule_deck") {
+                val schedTotal = dayTasks.size
+                val schedDone = dayTasks.count { it.isDone }
+                val schedLeft = (schedTotal - schedDone).coerceAtLeast(0)
+                val schedPct = if (schedTotal > 0) (schedDone * 100) / schedTotal else 0
+                val rankStyle = state.settings.homeLayoutStyle
+                val borderW = if (rankStyle == HomeLayoutStyle.TIMELINE_BOARD) 1.5.dp else 1.dp
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = Palette.SurfaceDark,
+                    border = BorderStroke(borderW, accent.copy(alpha = if (rankStyle == HomeLayoutStyle.TIMELINE_BOARD) 0.55f else 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val rankTitle = when (rankStyle) {
+                            HomeLayoutStyle.TIMELINE_BOARD -> "S-RANK SCHEDULE DECK"
+                            HomeLayoutStyle.SPOTLIGHT_FOCUS -> "A-RANK QUANTUM SCHEDULE"
+                            HomeLayoutStyle.COMPACT_CHECKLIST -> "B-RANK CYBER SCHEDULE"
+                            HomeLayoutStyle.BENTO_GRID -> "C-RANK NEON • $schedPct%"
+                            else -> ""
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = rankTitle,
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                                color = accent
+                            )
+                            if (rankStyle != HomeLayoutStyle.BENTO_GRID) {
+                                Text("$schedPct%", style = MaterialTheme.typography.titleMedium, color = accent)
+                            }
+                        }
+                        when (rankStyle) {
+                            HomeLayoutStyle.TIMELINE_BOARD -> {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    BentoMetricTile("$schedTotal", "Total", Palette.TextPrimary, Palette.SurfaceElevated, Modifier.weight(1f))
+                                    BentoMetricTile("$schedDone", "Done", accent, accent.accentSoftBg(), Modifier.weight(1f))
+                                    BentoMetricTile("$schedLeft", "Pending", Palette.HighText, Palette.HighBg, Modifier.weight(1f))
+                                }
+                            }
+                            HomeLayoutStyle.SPOTLIGHT_FOCUS -> {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    BentoMetricTile("$schedDone", "Done", accent, accent.accentSoftBg(), Modifier.weight(1f))
+                                    BentoMetricTile("$schedLeft", "Pending", Palette.TextPrimary, Palette.SurfaceElevated, Modifier.weight(1f))
+                                }
+                            }
+                            HomeLayoutStyle.COMPACT_CHECKLIST -> {
+                                Box(modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Palette.SurfaceElevated)) {
+                                    Box(modifier = Modifier.fillMaxWidth((schedPct / 100f).coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(3.dp)).background(accent))
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
             }
         }
 
@@ -1888,6 +2540,20 @@ private fun ModernTaskCard(
                             maxLines = if (isAdvanced) 2 else 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                    if (!task.missedReason.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Palette.HighBg,
+                            modifier = Modifier.padding(top = 4.dp)
+                        ) {
+                            Text(
+                                text = "Missed reason: ${task.missedReason}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = Palette.HighText,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
                 if (isMinimal) {

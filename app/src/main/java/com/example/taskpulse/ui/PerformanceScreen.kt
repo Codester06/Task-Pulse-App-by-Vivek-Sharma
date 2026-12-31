@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -60,6 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.PI
 import kotlin.math.sin
@@ -71,7 +74,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.taskpulse.data.ChartPoint
+import com.example.taskpulse.data.ActiveWorkSession
+import com.example.taskpulse.data.BookItem
 import com.example.taskpulse.data.GraphStyle
+import com.example.taskpulse.data.HomeLayoutStyle
+import com.example.taskpulse.data.WorkLogAnalytics
+import com.example.taskpulse.data.WorkSessionEntry
 import com.example.taskpulse.data.PerformanceSummary
 import com.example.taskpulse.data.ScreenTimeHelper
 import com.example.taskpulse.data.ScreenTimeSnapshot
@@ -87,7 +95,9 @@ private enum class StatsPage(val title: String, val subtitle: String) {
     MENU("Performance\nAnalytics", "Choose a metric category to explore"),
     COMPLETION("Completion Rate", "7D–Year • Zigzag sweep & 8 chart styles"),
     SCREEN_TIME("Screen Time", "Live usage • Zigzag, Glow, Bars & Dots"),
-    BREAKDOWN("Period Breakdown", "Segmented period-by-period progress")
+    BREAKDOWN("Period Breakdown", "Segmented period-by-period progress"),
+    WORK_LOG("Work Log\nAnalytics", "7-day session bars & exact second logs"),
+    LIBRARY("Library Reading\nAnalytics", "Progress graph & every book breakdown")
 }
 
 @Composable
@@ -95,6 +105,10 @@ fun PerformanceTabContent(
     summary: PerformanceSummary,
     selectedRange: StatsRange,
     graphStyle: GraphStyle = GraphStyle.SMOOTH_LINE,
+    layoutStyle: HomeLayoutStyle = HomeLayoutStyle.CLASSIC_HERO,
+    workSessions: List<WorkSessionEntry> = emptyList(),
+    activeWorkSession: ActiveWorkSession? = null,
+    books: List<BookItem> = emptyList(),
     isActive: Boolean = true,
     visitKey: Int = 0,
     onRangeSelected: (StatsRange) -> Unit,
@@ -200,7 +214,7 @@ fun PerformanceTabContent(
                                 }
                             }
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
                                 text = page.title,
                                 style = MaterialTheme.typography.headlineMedium.copy(
@@ -214,6 +228,49 @@ fun PerformanceTabContent(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Palette.TextMutedOnDark
                             )
+                        }
+                        if (page == StatsPage.MENU) {
+                            Surface(
+                                shape = CircleShape,
+                                color = accent.accentSoftBg(),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .bounceClick {
+                                        val nowMs = System.currentTimeMillis()
+                                        val wlToday = WorkLogAnalytics.todayTotalMillis(workSessions, activeWorkSession, nowMs)
+                                        val wlDays = WorkLogAnalytics.last7Days(workSessions, activeWorkSession, nowMs)
+                                        val wlMax = wlDays.maxOfOrNull { it.minutes }?.coerceAtLeast(1) ?: 1
+                                        val wlTop = WorkLogAnalytics.topTopics(workSessions, activeWorkSession, nowMs).firstOrNull()?.title ?: "—"
+                                        val stMax = screenTime.last7Days.maxOfOrNull { it.minutes }?.coerceAtLeast(1) ?: 1
+                                        val totP = books.sumOf { it.safeTotal }
+                                        val readP = books.sumOf { it.safeRead }
+                                        val libPct = if (totP > 0) (readP * 100) / totP else 0
+                                        ShareCardGenerator.shareAllAnalyticsCard(
+                                            context = context,
+                                            rangeLabel = selectedRange.label,
+                                            avgPct = summary.avgPercent,
+                                            bestPct = summary.bestPercent,
+                                            screenTimeText = if (screenTime.hasPermission) ScreenTimeHelper.formatHoursMinutes(screenTime.totalTodayMillis) else "—",
+                                            screenTimePeakText = if (screenTime.hasPermission) "${stMax}m" else "—",
+                                            workLogTodayText = WorkSessionEntry.formatHoursMinutes(wlToday),
+                                            workLogSessions = workSessions.size,
+                                            workLogTopTopic = wlTop,
+                                            libraryBooks = books.size,
+                                            libraryPct = libPct,
+                                            libraryPagesText = "$readP/$totP p",
+                                            miniBars = summary.points.map { (it.percent / 100f).coerceIn(0f, 1f) },
+                                            screenBars = screenTime.last7Days.map { (it.minutes.toFloat() / stMax).coerceIn(0f, 1f) },
+                                            workBars = wlDays.map { (it.minutes.toFloat() / wlMax).coerceIn(0f, 1f) },
+                                            accentArgb = accent.toArgb()
+                                        )
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.Share, contentDescription = "Share All Analytics", tint = accent, modifier = Modifier.size(20.dp))
+                                }
+                            }
                         }
                     }
                 }
@@ -280,16 +337,129 @@ fun PerformanceTabContent(
                     }
                 }
 
+                // Progressive Rank Analytics HUD (S -> A -> B -> C; Classic E-Rank untouched!)
+                if (layoutStyle != HomeLayoutStyle.CLASSIC_HERO) {
+                    item(key = "ff_stats_hud") {
+                        val isS = layoutStyle == HomeLayoutStyle.TIMELINE_BOARD
+                        val rankTitle = when (layoutStyle) {
+                            HomeLayoutStyle.TIMELINE_BOARD -> "S-RANK ANALYTICS HUD"
+                            HomeLayoutStyle.SPOTLIGHT_FOCUS -> "A-RANK QUANTUM STATS"
+                            HomeLayoutStyle.COMPACT_CHECKLIST -> "B-RANK CYBER STATS"
+                            HomeLayoutStyle.BENTO_GRID -> "C-RANK NEON • ${summary.avgPercent}%"
+                            else -> ""
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = Palette.SurfaceDark,
+                            border = BorderStroke(if (isS) 1.5.dp else 1.dp, accent.copy(alpha = if (isS) 0.55f else 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = rankTitle,
+                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                                        color = accent
+                                    )
+                                    Text(selectedRange.label, style = MaterialTheme.typography.labelSmall, color = Palette.TextSecondary)
+                                }
+                                when (layoutStyle) {
+                                    HomeLayoutStyle.TIMELINE_BOARD -> {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Surface(shape = RoundedCornerShape(12.dp), color = accent.accentSoftBg(), modifier = Modifier.weight(1f)) {
+                                                Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text("${summary.avgPercent}%", style = MaterialTheme.typography.titleMedium, color = accent)
+                                                    Text("Avg", style = MaterialTheme.typography.labelSmall, color = accent)
+                                                }
+                                            }
+                                            Surface(shape = RoundedCornerShape(12.dp), color = Palette.SurfaceElevated, modifier = Modifier.weight(1f)) {
+                                                Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text("${summary.bestPercent}%", style = MaterialTheme.typography.titleMedium, color = Palette.TextPrimary)
+                                                    Text("Peak", style = MaterialTheme.typography.labelSmall, color = Palette.TextSecondary)
+                                                }
+                                            }
+                                            Surface(shape = RoundedCornerShape(12.dp), color = Palette.SurfaceElevated, modifier = Modifier.weight(1f)) {
+                                                Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text(
+                                                        text = if (screenTime.hasPermission) ScreenTimeHelper.formatHoursMinutes(screenTime.totalTodayMillis) else "—",
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        color = Palette.TextPrimary
+                                                    )
+                                                    Text("Screen", style = MaterialTheme.typography.labelSmall, color = Palette.TextSecondary)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    HomeLayoutStyle.SPOTLIGHT_FOCUS -> {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Surface(shape = RoundedCornerShape(12.dp), color = accent.accentSoftBg(), modifier = Modifier.weight(1f)) {
+                                                Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text("${summary.avgPercent}%", style = MaterialTheme.typography.titleMedium, color = accent)
+                                                    Text("Avg", style = MaterialTheme.typography.labelSmall, color = accent)
+                                                }
+                                            }
+                                            Surface(shape = RoundedCornerShape(12.dp), color = Palette.SurfaceElevated, modifier = Modifier.weight(1f)) {
+                                                Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text("${summary.bestPercent}%", style = MaterialTheme.typography.titleMedium, color = Palette.TextPrimary)
+                                                    Text("Peak", style = MaterialTheme.typography.labelSmall, color = Palette.TextSecondary)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    HomeLayoutStyle.COMPACT_CHECKLIST -> {
+                                        Box(modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Palette.SurfaceElevated)) {
+                                            Box(modifier = Modifier.fillMaxWidth((summary.avgPercent / 100f).coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(3.dp)).background(accent))
+                                        }
+                                    }
+                                    else -> Unit
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Categorized graph navigation buttons
                 item(key = "cat_title") {
                     PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 125) {
                         Text(
-                            text = "Explore Graphs",
+                            text = "Explore Graphs & Logs",
                             style = MaterialTheme.typography.titleMedium,
                             color = Palette.TextOnDark,
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }
+                }
+                item(key = "cat_worklog_summary") {
+                    val wlToday = WorkLogAnalytics.todayTotalMillis(workSessions, activeWorkSession, System.currentTimeMillis())
+                    val wlTop = WorkLogAnalytics.topTopics(workSessions, activeWorkSession, System.currentTimeMillis()).firstOrNull()?.title ?: "No sessions yet"
+                    StatsCategoryButton(
+                        icon = Icons.Rounded.Timer,
+                        title = "Work Log",
+                        subtitle = "${workSessions.size} sessions • Top: $wlTop",
+                        badge = WorkSessionEntry.formatHoursMinutes(wlToday),
+                        accent = accent,
+                        onClick = { statsPage = StatsPage.WORK_LOG }
+                    )
+                }
+                item(key = "cat_library_summary") {
+                    val totPages = books.sumOf { it.safeTotal }
+                    val readPages = books.sumOf { it.safeRead }
+                    val libPct = if (totPages > 0) (readPages * 100) / totPages else 0
+                    StatsCategoryButton(
+                        icon = Icons.Rounded.BarChart,
+                        title = "Library Reading",
+                        subtitle = "${books.size} books • $readPages / $totPages pages read",
+                        badge = "$libPct%",
+                        accent = accent,
+                        onClick = { statsPage = StatsPage.LIBRARY }
+                    )
                 }
                 item(key = "cat_completion") {
                     PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 145) {
@@ -393,16 +563,44 @@ fun PerformanceTabContent(
                                     color = Palette.TextOnDark
                                 )
                             }
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = accent.accentSoftBg()
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = selectedRange.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = accent,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = accent.accentSoftBg()
+                                ) {
+                                    Text(
+                                        text = selectedRange.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = accent,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Palette.SurfaceElevated,
+                                    border = BorderStroke(1.dp, Palette.BorderHairline),
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .bounceClick {
+                                            ShareCardGenerator.shareAnalyticsCard(
+                                                context = context,
+                                                title = "Completion Rate • ${selectedRange.label}",
+                                                heroValue = "${summary.avgPercent}% avg",
+                                                subtitle = "Best ${summary.bestPercent}% • ${selectedRange.label} trend",
+                                                labels = summary.points.map { it.label },
+                                                values = summary.points.map { (it.percent / 100f).coerceIn(0f, 1f) },
+                                                accentArgb = accent.toArgb()
+                                            )
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.Share, contentDescription = "Share", tint = accent, modifier = Modifier.size(16.dp))
+                                    }
+                                }
                             }
                         }
 
@@ -607,11 +805,40 @@ fun PerformanceTabContent(
                         }
 
                         if (screenTime.hasPermission) {
-                            Text(
-                                text = ScreenTimeHelper.formatHoursMinutes(screenTime.totalTodayMillis),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = accent
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = ScreenTimeHelper.formatHoursMinutes(screenTime.totalTodayMillis),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = accent
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Palette.SurfaceElevated,
+                                    border = BorderStroke(1.dp, Palette.BorderHairline),
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .bounceClick {
+                                            val maxM = screenTime.last7Days.maxOfOrNull { it.minutes }?.coerceAtLeast(1) ?: 1
+                                            ShareCardGenerator.shareAnalyticsCard(
+                                                context = context,
+                                                title = "Screen Time • 7 Days",
+                                                heroValue = ScreenTimeHelper.formatHoursMinutes(screenTime.totalTodayMillis),
+                                                subtitle = "Today • 7-Day Avg ${ScreenTimeHelper.formatHoursMinutes(screenTime.avg7DayMinutes * 60_000L)}",
+                                                labels = screenTime.last7Days.map { it.label },
+                                                values = screenTime.last7Days.map { (it.minutes.toFloat() / maxM).coerceIn(0f, 1f) },
+                                                accentArgb = accent.toArgb()
+                                            )
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.Share, contentDescription = "Share", tint = accent, modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                            }
                         } else {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
@@ -1110,6 +1337,188 @@ fun PerformanceTabContent(
             }
         }
         } // end StatsPage.BREAKDOWN
+
+        if (page == StatsPage.WORK_LOG) {
+            val nowMs = System.currentTimeMillis()
+            val wlDays = WorkLogAnalytics.last7Days(workSessions, activeWorkSession, nowMs)
+            val wlMax = wlDays.maxOfOrNull { it.minutes }?.coerceAtLeast(1) ?: 1
+            val wlTodayMs = WorkLogAnalytics.todayTotalMillis(workSessions, activeWorkSession, nowMs)
+            item(key = "stats_wl_graph") {
+                Surface(
+                    shape = RoundedCornerShape(Palette.cardRadiusDp.dp),
+                    color = Palette.SurfaceDark,
+                    border = BorderStroke(1.dp, Palette.BorderHairline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("7-Day Work Log", style = MaterialTheme.typography.titleMedium, color = Palette.TextPrimary)
+                            Text(WorkSessionEntry.formatHoursMinutes(wlTodayMs), style = MaterialTheme.typography.titleMedium, color = accent)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(150.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            wlDays.forEach { pt ->
+                                val frac = (pt.minutes.toFloat() / wlMax).coerceIn(0.06f, 1f)
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom, modifier = Modifier.weight(1f)) {
+                                    Text("${pt.minutes}m", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = Palette.TextMuted)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 18.dp, height = (110f * frac).dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(accent)
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(pt.label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = Palette.TextSecondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (workSessions.isEmpty()) {
+                item(key = "stats_wl_empty") {
+                    Text("No work sessions logged yet.", style = MaterialTheme.typography.bodySmall, color = Palette.TextSecondary)
+                }
+            } else {
+                workSessions.take(15).forEach { s ->
+                    item(key = "stats_wl_${s.id}") {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Palette.SurfaceDark,
+                            border = BorderStroke(1.dp, Palette.BorderHairline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(s.title, style = MaterialTheme.typography.titleSmall, color = Palette.TextPrimary)
+                                    Text("${s.category} • ${s.formattedDateShort()}", style = MaterialTheme.typography.bodySmall, color = Palette.TextSecondary)
+                                }
+                                Text(WorkSessionEntry.formatHoursMinutes(s.durationMillis), style = MaterialTheme.typography.labelLarge, color = accent)
+                            }
+                        }
+                    }
+                }
+            }
+        } // end StatsPage.WORK_LOG
+
+        if (page == StatsPage.LIBRARY) {
+            val totPages = books.sumOf { it.safeTotal }
+            val readPages = books.sumOf { it.safeRead }
+            val leftPages = (totPages - readPages).coerceAtLeast(0)
+            val libPct = if (totPages > 0) (readPages * 100) / totPages else 0
+            item(key = "stats_lib_hero") {
+                Surface(
+                    shape = RoundedCornerShape(Palette.cardRadiusDp.dp),
+                    color = Palette.SurfaceDark,
+                    border = BorderStroke(1.5.dp, accent.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Overall Reading Progress", style = MaterialTheme.typography.titleLarge, color = Palette.TextPrimary)
+                            Text("$libPct%", style = MaterialTheme.typography.headlineMedium, color = accent)
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(Palette.SurfaceElevated)) {
+                            Box(modifier = Modifier.fillMaxWidth((libPct / 100f).coerceIn(0f, 1f)).height(12.dp).clip(RoundedCornerShape(6.dp)).background(accent))
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("$readPages Pages Read", style = MaterialTheme.typography.bodyMedium, color = accent)
+                            Text("$leftPages Pages Remaining", style = MaterialTheme.typography.bodyMedium, color = Palette.TextSecondary)
+                        }
+                    }
+                }
+            }
+            if (books.isNotEmpty()) {
+                item(key = "stats_lib_bar_graph") {
+                    Surface(
+                        shape = RoundedCornerShape(Palette.cardRadiusDp.dp),
+                        color = Palette.SurfaceDark,
+                        border = BorderStroke(1.dp, Palette.BorderHairline),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Text("Book Completion Graph", style = MaterialTheme.typography.titleMedium, color = Palette.TextPrimary)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().height(180.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                books.take(7).forEach { b ->
+                                    val bpct = if (b.safeTotal > 0) (b.safeRead * 100) / b.safeTotal else 0
+                                    val frac = (bpct / 100f).coerceIn(0.06f, 1f)
+                                    val shortTitle = b.title.trim().split(" ").firstOrNull()?.take(8) ?: "Book"
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Bottom,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("$bpct%", style = MaterialTheme.typography.labelLarge, color = accent)
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(width = 24.dp, height = 115.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Palette.SurfaceElevated),
+                                            contentAlignment = Alignment.BottomCenter
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height((115f * frac).dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(accent)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(shortTitle, style = MaterialTheme.typography.labelMedium, color = Palette.TextPrimary, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (books.isEmpty()) {
+                item(key = "stats_lib_empty") {
+                    Text("No books added to your Library yet.", style = MaterialTheme.typography.bodyMedium, color = Palette.TextSecondary)
+                }
+            } else {
+                books.forEach { b ->
+                    val bpct = if (b.safeTotal > 0) (b.safeRead * 100) / b.safeTotal else 0
+                    val bLeft = (b.safeTotal - b.safeRead).coerceAtLeast(0)
+                    item(key = "stats_lib_${b.id}") {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Palette.SurfaceDark,
+                            border = BorderStroke(1.dp, Palette.BorderHairline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(b.title, style = MaterialTheme.typography.titleMedium, color = Palette.TextPrimary)
+                                        if (b.author.isNotBlank()) Text(b.author, style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
+                                    }
+                                    Text("$bpct%", style = MaterialTheme.typography.titleMedium, color = accent)
+                                }
+                                Box(modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(Palette.SurfaceElevated)) {
+                                    Box(modifier = Modifier.fillMaxWidth((bpct / 100f).coerceIn(0f, 1f)).height(10.dp).clip(RoundedCornerShape(5.dp)).background(accent))
+                                }
+                                Text("${b.safeRead} / ${b.safeTotal} Pages Read  •  $bLeft Remaining", style = MaterialTheme.typography.bodyMedium, color = Palette.TextSecondary)
+                            }
+                        }
+                    }
+                }
+            }
+        } // end StatsPage.LIBRARY
         } // end LazyColumn
     } // end AnimatedContent
 }

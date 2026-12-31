@@ -87,6 +87,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.taskpulse.data.BookItem
 import com.example.taskpulse.data.BookSearchSuggestion
+import com.example.taskpulse.data.HomeLayoutStyle
 import com.example.taskpulse.data.OpenLibraryHelper
 import com.example.taskpulse.ui.theme.LocalAccentColor
 import com.example.taskpulse.ui.theme.Palette
@@ -99,6 +100,7 @@ private val READABLE_TYPES = listOf("Book", "Novel", "Manga", "Article", "Other"
 @Composable
 fun BooksTabContent(
     books: List<BookItem>,
+    layoutStyle: HomeLayoutStyle = HomeLayoutStyle.CLASSIC_HERO,
     isActive: Boolean = true,
     visitKey: Int = 0,
     onAddBook: (
@@ -125,11 +127,12 @@ fun BooksTabContent(
     val overallPct = if (totalPagesAll > 0) ((totalReadAll * 100f) / totalPagesAll).toInt().coerceIn(0, 100) else 0
     val finishedCount = books.count { it.isFinished }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 108.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         item(key = "library_header") {
             PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 0) {
                 Row(
@@ -149,23 +152,6 @@ fun BooksTabContent(
                             color = Palette.TextMutedOnDark
                         )
                     }
-
-                    Surface(
-                        shape = CircleShape,
-                        color = Palette.Ink,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .bounceClick { showAddDialog = true }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Rounded.Add,
-                                contentDescription = "Add read",
-                                tint = Palette.OnWhitePill
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -182,15 +168,112 @@ fun BooksTabContent(
 
             PageEnterMotion(isActive = isActive, visitKey = visitKey, delayMs = 60) {
                 Surface(
-                    shape = RoundedCornerShape(Palette.cardRadiusDp.dp),
+                    shape = RoundedCornerShape(if (layoutStyle == HomeLayoutStyle.TIMELINE_BOARD) 24.dp else Palette.cardRadiusDp.dp),
                     color = Palette.SurfaceDark,
-                    border = if (Palette.cardBorderDp > 0f) BorderStroke(Palette.cardBorderDp.dp, Palette.BorderHairline) else null,
+                    border = if (layoutStyle == HomeLayoutStyle.TIMELINE_BOARD) {
+                        BorderStroke(1.5.dp, accent.copy(alpha = 0.55f))
+                    } else if (Palette.cardBorderDp > 0f) {
+                        BorderStroke(Palette.cardBorderDp.dp, Palette.BorderHairline)
+                    } else null,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    when (layoutStyle) {
+                        HomeLayoutStyle.TIMELINE_BOARD -> {
+                            val pagesLeft = (totalPagesAll - totalReadAll).coerceAtLeast(0)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "S-RANK READING DECK",
+                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                                    color = accent
+                                )
+                                Text("$displayPct%", style = MaterialTheme.typography.titleLarge, color = accent)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(shape = RoundedCornerShape(12.dp), color = Palette.SurfaceElevated, modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("${books.size}", style = MaterialTheme.typography.titleMedium, color = Palette.TextPrimary)
+                                        Text("Items", style = MaterialTheme.typography.labelSmall, color = Palette.TextSecondary)
+                                    }
+                                }
+                                Surface(shape = RoundedCornerShape(12.dp), color = accent.accentSoftBg(), modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("$totalReadAll", style = MaterialTheme.typography.titleMedium, color = accent)
+                                        Text("Read", style = MaterialTheme.typography.labelSmall, color = accent)
+                                    }
+                                }
+                                Surface(shape = RoundedCornerShape(12.dp), color = Palette.SurfaceElevated, modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("$pagesLeft", style = MaterialTheme.typography.titleMedium, color = Palette.TextPrimary)
+                                        Text("Left", style = MaterialTheme.typography.labelSmall, color = Palette.TextSecondary)
+                                    }
+                                }
+                            }
+                        }
+                        HomeLayoutStyle.SPOTLIGHT_FOCUS -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "A-RANK QUANTUM READING",
+                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                                    color = accent
+                                )
+                                Text("$displayPct%", style = MaterialTheme.typography.titleMedium, color = accent)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(shape = RoundedCornerShape(12.dp), color = accent.accentSoftBg(), modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("$totalReadAll", style = MaterialTheme.typography.titleMedium, color = accent)
+                                        Text("Pages Read", style = MaterialTheme.typography.labelSmall, color = accent)
+                                    }
+                                }
+                                Surface(shape = RoundedCornerShape(12.dp), color = Palette.SurfaceElevated, modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("${books.size}", style = MaterialTheme.typography.titleMedium, color = Palette.TextPrimary)
+                                        Text("Titles", style = MaterialTheme.typography.labelSmall, color = Palette.TextSecondary)
+                                    }
+                                }
+                            }
+                        }
+                        HomeLayoutStyle.COMPACT_CHECKLIST -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "B-RANK CYBER READING",
+                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
+                                    color = accent
+                                )
+                                Text("$displayPct%", style = MaterialTheme.typography.labelLarge, color = accent)
+                            }
+                        }
+                        HomeLayoutStyle.BENTO_GRID -> {
+                            Surface(shape = RoundedCornerShape(10.dp), color = accent.accentSoftBg()) {
+                                Text(
+                                    text = "C-RANK NEON • $displayPct%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accent,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        else -> Unit
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -301,6 +384,24 @@ fun BooksTabContent(
                 onToggleTimer = { onToggleBookTimer(selectedBook.id) },
                 onMarkFinished = { onUpdatePages(selectedBook.id, selectedBook.safeTotal) }
             )
+        }
+    }
+
+        // Floating bottom-right + FAB right above the nav bar
+        Surface(
+            shape = CircleShape,
+            color = accent,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 96.dp)
+                .size(56.dp)
+                .clip(CircleShape)
+                .bounceClick { showAddDialog = true }
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Add, contentDescription = "Add read", tint = accent.onAccentColor(), modifier = Modifier.size(28.dp))
+            }
         }
     }
 
